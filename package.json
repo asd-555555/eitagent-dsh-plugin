@@ -1,0 +1,39 @@
+{
+  "name": "@asd-555555/eitagent-dsh-plugin",
+  "version": "0.1.0",
+  "private": true,
+  "description": "EIT Nexus public status and search tools for DeepSeek Harness, plus an opt-in chat tool that reports Nexus action cards without confirming them.",
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "src",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg"
+  ],
+  "scripts": {
+    "test": "node --test"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "engines": {
+    "dsh": ">=0.2.2-rc.5 <0.3.0-0"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "eit-nexus",
+    "search"
+  ],
+  "license": "UNLICENSED"
+}

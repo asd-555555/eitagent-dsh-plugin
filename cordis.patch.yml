@@ -1,0 +1,15 @@
+# EIT Nexus 插件的 profile 层插入行。config 可被后续层整行覆盖。
+- insert:
+    - id: eitagent-nexus
+      name: '@asd-555555/eitagent-dsh-plugin'
+      config:
+        # EIT Nexus 站点地址：https，或仅回环地址可用 http。
+        baseUrl: https://nexus.ratemyeit.uk
+        # 公开读请求超时（毫秒，正整数）。
+        timeoutMs: 30000
+        # 聊天整轮 SSE 超时（毫秒，正整数，仅 enableChat 时生效）。
+        chatTimeoutMs: 180000
+        # 默认只开放公开状态与公开检索；聊天必须显式打开。
+        enableChat: false
+        # 会话 Cookie 的环境变量名；凭据本身严禁写进配置。
+        sessionCookieEnv: EIT_NEXUS_SESSION_COOKIE

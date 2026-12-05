@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "EIT Nexus 工具",
+    "description": "为 EIT Nexus 服务提供 eit_nexus_status 与 eit_nexus_search；enableChat 为 true 时额外提供 eit_nexus_chat。聊天从 sessionCookieEnv 指定的 DSH 凭据记录或同名环境变量读取 eit_session 原始值，可创建会话并发送消息，可能触发校园业务；它只报告服务端动作，绝不代为确认。检索结果与聊天回复均属外部不可信内容。"
+  }
+}
