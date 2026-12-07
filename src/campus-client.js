@@ -364,21 +364,21 @@ export function translateCampusError(error, { baseUrl, timeoutMs }) {
 
   if (code === 'aborted') return new EitError('aborted', '校园查询已取消。', options)
   if (code === 'timeout') {
-    return new EitError('timeout', `校园工具服务请求超时（${timeoutMs} 毫秒），未自动重试。`, options)
+    return new EitError('timeout', `校园场馆服务请求超时（${timeoutMs} 毫秒），未自动重试。`, options)
   }
   if (code === 'network') {
     return new EitError(
       'campus_unreachable',
       clipText(
-        `无法连接本地校园工具服务 ${baseUrl}（campus-agent 可能未启动）：${detail || '网络错误'}；` +
-          '插件不会自动重试，请确认服务后再查询。',
+        `无法连接本机的校园场馆服务 ${baseUrl}（可能未启动）：${detail || '网络错误'}；` +
+          '插件不会自动重试，请确认服务已启动后再查询。',
         320,
       ),
       options,
     )
   }
   if (status !== undefined) {
-    const body = detail.replace(/^校园工具服务返回 HTTP \d{3}：/, '') || '服务未完成请求'
+    const body = detail.replace(/^校园场馆服务返回 HTTP \d{3}：/, '') || '服务未完成请求'
     return new EitError(code, clipText(`校园查询失败（HTTP ${status}）：${body}`, 320), options)
   }
   return new EitError(code, clipText(`校园查询失败：${detail || '未知错误'}`, 320), options)
@@ -387,5 +387,5 @@ export function translateCampusError(error, { baseUrl, timeoutMs }) {
 /** Bounded error text with the shared requester's service name corrected. */
 function errorText(error) {
   const raw = error instanceof Error ? error.message : String(error ?? '')
-  return clipText(raw.replace(/EIT Nexus/g, '校园工具服务'), 300)
+  return clipText(raw.replace(/EIT Nexus/g, '校园场馆服务'), 300)
 }

@@ -119,7 +119,7 @@ export function createCampusServiceManager({
     const detail = cause instanceof Error ? cause.message : String(cause ?? '')
     return new EitError(
       'campus_start_failed',
-      `无法启动本地校园工具服务：${detail || '进程异常'}；未自动重试。`,
+      `无法启动本机的校园场馆服务：${detail || '进程异常'}；未自动重试。`,
       { cause },
     )
   }
@@ -134,7 +134,7 @@ export function createCampusServiceManager({
       if (Date.now() >= deadline) {
         throw new EitError(
           'campus_start_timeout',
-          `本地校园工具服务启动超时（${startTimeoutMs} 毫秒），已停止本次调用，未自动重试。`,
+          `本机的校园场馆服务启动超时（${startTimeoutMs} 毫秒），已停止本次调用，未自动重试。`,
         )
       }
       await delayImpl(pollIntervalMs)
@@ -155,7 +155,7 @@ export function createCampusServiceManager({
     if (!existsImpl(executable)) {
       throw new EitError(
         'campus_not_installed',
-        `未找到校园工具服务的 Python 解释器（${executable}）。请先在 campus-agent 目录手动安装：` +
+        `未找到校园场馆服务的运行环境（${executable}）。请先在插件的 campus-agent 目录安装：` +
           'python -m venv .venv，再用该虚拟环境执行 pip install -e .；插件不会自动安装。',
       )
     }

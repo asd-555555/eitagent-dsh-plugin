@@ -680,8 +680,8 @@ const UNCERTAIN_OPS = new Set(['confirm', 'decline', 'withdraw', 'pick'])
 
 function uncertaintyMessage(op) {
   return op === 'withdraw' || op === 'pick'
-    ? '上次撤回可能已发出但未结算；为避免重复撤回，请刷新或核对。'
-    : '上次提交/放弃可能已发出但未结算；为避免重复操作，请刷新核对。'
+    ? '上次撤回可能已经发出，但还没收到结果；为避免重复撤回，请刷新或核对。'
+    : '上次提交/放弃可能已经发出，但还没收到结果；为避免重复操作，请刷新核对。'
 }
 
 function uncertaintyResolved(op, overlay, actionId, actions) {

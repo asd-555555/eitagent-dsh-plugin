@@ -60,7 +60,7 @@ export async function resolveNexusCredentials({ credentials, env, name }) {
     } catch (error) {
       const fromEnv = env?.[name]
       if (typeof fromEnv !== 'string' || !fromEnv.trim()) {
-        throw new EitError('credential_unavailable', '无法读取 DSH 凭据记录，请检查凭据服务状态或重新登录。', { cause: error })
+        throw new EitError('credential_unavailable', '无法读取本机保存的登录信息，请重新登录或重新保存。', { cause: error })
       }
       raw = fromEnv
     }

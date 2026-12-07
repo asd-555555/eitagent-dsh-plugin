@@ -407,7 +407,7 @@ export function renderChat(result) {
   if (pendingBookings.length > 0) {
     lines.push(
       `已核对到 ${pendingBookings.length} 张待确认预约卡。模型必须停止继续查询、生成同类草稿或重发本轮请求；` +
-        '即使用户消息要求预约，也应先等待本人在 DSH 卡片中处理现有草稿。',
+        '即使用户消息要求预约，也应先等待本人在预约卡片中处理现有草稿。',
     )
     if (!result.ok) lines.push('本轮传输虽未确认完成，但服务端已有预约卡：禁止重试发送，只可刷新或核对。')
   }
@@ -428,7 +428,7 @@ export function renderChat(result) {
     const hasBooking = result.actions.some((card) => card.kind === 'booking')
     const hasOther = result.actions.some((card) => card.kind !== 'booking')
     if (hasBooking) {
-      lines.push('预约类操作：请在本次对话的 DSH 预约卡片中由本人点击「确认提交」；插件不会自动确认，也不会代替你点击。')
+      lines.push('预约类操作：请在本次对话的预约卡片中由本人点击「确认提交」；插件不会自动确认，也不会代替你点击。')
     }
     if (hasOther) lines.push('其他动作仅报告；如需执行，请在 EIT Nexus 站点上由本人确认。')
   }
