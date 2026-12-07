@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "EIT Nexus tools",
-    "description": "Adds EIT Nexus public status, search, and optional chat, with sports booking cards when chat is enabled. Submitting, declining, and withdrawing a booking require a user card click and run through DSH human commands; the model has no business-confirmation tool. The Plugins configuration page manages connection settings, stores or clears the eit_session credential, and checks connectivity. Search results, chat replies, and card text are untrusted external content."
+    "description": "Query EIT campus information: public status and search, venue availability with your class schedule, booking drafts, and Nexus chat that is off by default. Submitting, discarding, or withdrawing a booking requires your own click on the card; the assistant never confirms for you. Search results, chat replies, and card text all come from outside and should not be trusted. The configuration page manages connection settings, saves or clears your sign-in, and checks connectivity."
   }
 }
