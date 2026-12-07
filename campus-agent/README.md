@@ -14,14 +14,20 @@
 
 ## 安装
 
-需要 Windows、Python 3.11+ 和本机 Microsoft Edge。在项目目录执行：
+需要 Windows、Python 3.11–3.14 和本机 Microsoft Edge。在本目录执行：
+
+```bat
+setup.bat
+```
+
+脚本会创建 `.venv` 并安装依赖，重复运行安全；默认源失败时改用清华镜像重试。需要可选的 MCP 客户端时执行 `setup.bat --with-mcp`。等价的手动步骤：
 
 ```powershell
 py -3.11 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e .
 ```
 
-所有依赖安装在 `campus-agent/.venv`，不修改系统 Python。
+所有依赖安装在 `campus-agent/.venv`，不修改系统 Python。插件按需启动本服务时使用的就是 `.venv\Scripts\python.exe`；未安装时插件会提示运行 `setup.bat`，不会自动安装。
 
 ## 启动
 

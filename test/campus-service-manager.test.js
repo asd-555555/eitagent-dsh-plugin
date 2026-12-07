@@ -324,8 +324,7 @@ test('a missing executable gives a Chinese install hint and never installs', asy
   await assert.rejects(manager.run(async () => 'never'), (error) => {
     assert.equal(error.code, 'campus_not_installed')
     assert.match(error.message, /未找到/)
-    assert.match(error.message, /python -m venv \.venv/)
-    assert.match(error.message, /pip install -e \./)
+    assert.match(error.message, /campus-agent\\setup\.bat/)
     assert.match(error.message, /不会自动安装/)
     return true
   })
@@ -407,7 +406,7 @@ test('the campus client routes GET and POST through serviceManager.run', async (
 })
 
 test('manager errors pass through the campus client translation untouched', async () => {
-  const hint = '未找到校园工具服务的 Python 解释器。请先在 campus-agent 目录手动安装：python -m venv .venv；插件不会自动安装。'
+  const hint = '未找到校园场馆服务的运行环境。请先运行 campus-agent\\setup.bat；插件不会自动安装。'
   const serviceManager = {
     run: async () => {
       throw new EitError('campus_not_installed', hint)

@@ -166,7 +166,7 @@ node --test
 
 ## 本机校园场馆服务（campus-agent）
 
-[`campus-agent/`](campus-agent/README.md) 是一个 Python/FastAPI 服务，负责场馆查询、预约草稿、提交与撤回。它复用经授权的校园函数，并预留了切换到 MCP 后端的能力。它随插件一起分发，与插件只通过 HTTP 协作，不是公开检索的替代实现。首次使用需在 `campus-agent/` 下创建 Python 虚拟环境并安装依赖，步骤见其 README。场馆查询、预约草稿、提交与撤回已在真实环境走通；MCP 后端尚未接入。接入边界见 [`docs/Campus-Agent接入.md`](docs/Campus-Agent接入.md)。
+[`campus-agent/`](campus-agent/README.md) 是一个 Python/FastAPI 服务，负责场馆查询、预约草稿、提交与撤回。它复用经授权的校园函数，并预留了切换到 MCP 后端的能力。它随插件一起分发，与插件只通过 HTTP 协作，不是公开检索的替代实现。首次使用需在 `campus-agent/` 目录运行一次 `setup.bat`（创建 Python 虚拟环境并安装依赖），之后插件按需启动该服务。场馆查询、预约草稿、提交与撤回已在真实环境走通；MCP 后端尚未接入。接入边界见 [`docs/Campus-Agent接入.md`](docs/Campus-Agent接入.md)。
 
 ## 相关仓库
 

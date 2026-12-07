@@ -155,8 +155,8 @@ export function createCampusServiceManager({
     if (!existsImpl(executable)) {
       throw new EitError(
         'campus_not_installed',
-        `未找到校园场馆服务的运行环境（${executable}）。请先在插件的 campus-agent 目录安装：` +
-          'python -m venv .venv，再用该虚拟环境执行 pip install -e .；插件不会自动安装。',
+        `未找到校园场馆服务的运行环境（${executable}）。请先运行插件目录下的 campus-agent\\setup.bat 安装依赖；` +
+          '插件不会自动安装。',
       )
     }
     if (disposed) throw new EitError('invalid_state', '校园服务管理器已关闭，无法执行校园请求。')
