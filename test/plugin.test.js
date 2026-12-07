@@ -20,7 +20,8 @@ function createContext({ withEffect = false } = {}) {
     },
     credentials: undefined,
     get(name) {
-      return name === 'credentials' ? this.credentials : undefined
+      if (name === 'credentials') return this.credentials
+      return this[name]
     },
   }
   if (withEffect) {
@@ -44,13 +45,13 @@ async function withFetch(fetchImpl, fn) {
   }
 }
 
-test('the plugin injects tools and registers the two public tools by default', () => {
+test('the plugin injects tools and registers the two public, two campus read, status, and prepare tools by default', () => {
   assert.deepEqual(inject, ['tools'])
   const { ctx, registered } = createContext()
   const dispose = apply(ctx, {})
   assert.deepEqual(
     registered.map((tool) => tool.name),
-    ['eit_nexus_status', 'eit_nexus_search'],
+    ['eit_nexus_status', 'eit_nexus_search', 'eit_campus_venue_availability', 'eit_campus_venue_slots', 'eit_campus_booking_status', 'eit_campus_booking_prepare'],
   )
   assert.equal(typeof dispose, 'function')
   dispose()
@@ -62,19 +63,94 @@ test('enableChat adds the chat tool only', () => {
   apply(ctx, { enableChat: true })
   assert.deepEqual(
     registered.map((tool) => tool.name),
-    ['eit_nexus_status', 'eit_nexus_search', 'eit_nexus_chat'],
+    [
+      'eit_nexus_status',
+      'eit_nexus_search',
+      'eit_campus_venue_availability',
+      'eit_campus_venue_slots',
+      'eit_campus_booking_status',
+      'eit_campus_booking_prepare',
+      'eit_nexus_chat',
+    ],
   )
+})
+
+test('enableChat in a full Host registers a human command and projection, never a submission tool', async () => {
+  const { ctx, registered, disposers } = createContext({ withEffect: true })
+  const commands = []
+  const projections = []
+  ctx.commands = {
+    register(definition) {
+      commands.push(definition)
+      return () => {}
+    },
+  }
+  ctx.sessionProjections = {
+    async register(definition) {
+      projections.push(definition)
+      return { dispose: async () => {} }
+    },
+  }
+  apply(ctx, { enableChat: true })
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.deepEqual(registered.map((tool) => tool.name), [
+    'eit_nexus_status',
+    'eit_nexus_search',
+    'eit_campus_venue_availability',
+    'eit_campus_venue_slots',
+    'eit_campus_booking_status',
+    'eit_campus_booking_prepare',
+    'eit_nexus_chat',
+  ])
+  assert.deepEqual(commands.map((command) => command.name), ['eit-booking'])
+  assert.deepEqual(projections.map((projection) => projection.key), ['eit-booking'])
+  assert.equal(registered.some((tool) => /confirm|cancel|submit|withdraw/.test(tool.name)), false)
+  disposers[0]()
+  assert.equal(registered.length, 0)
+})
+
+test('a full Host registers the human command and projection even with chat disabled', async () => {
+  const { ctx, registered } = createContext({ withEffect: true })
+  const commands = []
+  const projections = []
+  ctx.commands = {
+    register(definition) {
+      commands.push(definition)
+      return () => {}
+    },
+  }
+  ctx.sessionProjections = {
+    async register(definition) {
+      projections.push(definition)
+      return { dispose: async () => {} }
+    },
+  }
+  apply(ctx, {})
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(registered.some((tool) => tool.name === 'eit_nexus_chat'), false)
+  assert.equal(registered.some((tool) => tool.name === 'eit_campus_booking_prepare'), true)
+  assert.equal(registered.some((tool) => tool.name === 'eit_campus_booking_status'), true)
+  assert.deepEqual(commands.map((command) => command.name), ['eit-booking'])
+  assert.deepEqual(projections.map((projection) => projection.key), ['eit-booking'])
+})
+
+test('enableChat in a full Host fails clearly when card services are absent', () => {
+  const { ctx } = createContext({ withEffect: true })
+  assert.throws(() => apply(ctx, { enableChat: true }), /commands/)
+  ctx.commands = { register: () => () => {} }
+  assert.throws(() => apply(ctx, { enableChat: true }), /sessionProjections/)
 })
 
 test('the patch defaults are what apply sees when config is omitted', () => {
   const { ctx, registered } = createContext()
   apply(ctx, undefined)
-  assert.equal(registered.length, 2)
+  assert.equal(registered.length, 6)
 })
 
 test('an invalid config throws before anything is registered', () => {
   for (const bad of [
     { baseUrl: 'http://nexus.ratemyeit.uk' },
+    { campusApiUrl: 'http://campus.example.edu' },
     { timeoutMs: 0 },
     { enableChat: 'yes' },
     { sessionCookie: 'eit_session=abc' },
@@ -94,16 +170,61 @@ test('ctx.effect owns registration and cleanup when available', () => {
   const { ctx, registered, disposers } = createContext({ withEffect: true })
   const returned = apply(ctx, {})
   assert.equal(returned, undefined)
-  assert.equal(registered.length, 2)
+  assert.equal(registered.length, 6)
   assert.equal(disposers.length, 1)
   disposers[0]()
   assert.equal(registered.length, 0)
 })
 
+test('only enableChat volatile updates restart the Host fiber', async () => {
+  const { ctx } = createContext({ withEffect: true })
+  const listeners = []
+  let restarts = 0
+  ctx.on = (name, listener) => {
+    if (name === 'loader/volatile-update') listeners.push(listener)
+    return () => {}
+  }
+  ctx.fiber = { restart: async () => { restarts += 1 } }
+  apply(ctx, {})
+  assert.equal(listeners.length, 1)
+  listeners[0]([['baseUrl']])
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(restarts, 0)
+  listeners[0]([['campusApiUrl']])
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(restarts, 0)
+  listeners[0]([['enableChat']])
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(restarts, 1)
+})
+
+test('the authenticated check and login routes follow late Connection readiness', () => {
+  const { ctx } = createContext({ withEffect: true })
+  const routes = []
+  ctx.connection = {
+    fetch: {
+      register(definition) {
+        routes.push(definition)
+        return async () => {}
+      },
+    },
+  }
+  ctx.inject = (names, fn) => {
+    assert.deepEqual(names, ['connection'])
+    fn(ctx)
+  }
+  apply(ctx, {})
+  assert.deepEqual(routes.map((route) => route.path), [
+    '/api/eitagent-nexus/check',
+    '/api/eitagent-nexus/login',
+  ])
+  assert.deepEqual(routes.map((route) => route.methods), [['GET'], ['POST']])
+})
+
 test('every registered tool has an explicit object schema, text render, and timeout', () => {
   const { ctx, registered } = createContext()
   apply(ctx, { enableChat: true })
-  assert.equal(registered.length, 3)
+  assert.equal(registered.length, 7)
   for (const tool of registered) {
     assert.equal(typeof tool.name, 'string', tool.name)
     assert.equal(typeof tool.description, 'string')
@@ -121,6 +242,10 @@ test('every registered tool has an explicit object schema, text render, and time
   const byName = Object.fromEntries(registered.map((tool) => [tool.name, tool]))
   assert.equal(byName.eit_nexus_status.isConcurrencySafe(), true)
   assert.equal(byName.eit_nexus_search.isConcurrencySafe(), true)
+  assert.equal(byName.eit_campus_venue_availability.isConcurrencySafe(), true)
+  assert.equal(byName.eit_campus_venue_slots.isConcurrencySafe(), true)
+  assert.equal(byName.eit_campus_booking_status.isConcurrencySafe(), true)
+  assert.equal(Object.hasOwn(byName.eit_campus_booking_prepare, 'isConcurrencySafe'), false)
   assert.equal(Object.hasOwn(byName.eit_nexus_chat, 'isConcurrencySafe'), false)
 })
 
@@ -162,7 +287,7 @@ function collectUnsupported(node, path, problems) {
 test('every tool schema uses only the supported raw JSON Schema subset', () => {
   const { ctx, registered } = createContext()
   apply(ctx, { enableChat: true })
-  assert.equal(registered.length, 3)
+  assert.equal(registered.length, 7)
   for (const tool of registered) {
     const problems = []
     collectUnsupported(tool.parameters, `${tool.name}.parameters`, problems)
@@ -190,6 +315,45 @@ test('apply wires global fetch and forwards exec.signal into the request', async
       assert.equal(error.code, 'aborted')
       return true
     })
+  })
+})
+
+test('apply injects a campus client that talks to campusApiUrl with the campus identity', async () => {
+  const { fetchImpl, calls } = mockFetch((call) => {
+    if (call.url.pathname === '/api/v1/health') {
+      return jsonResponse({ status: 'ok', service: 'eit-campus-agent', chat: false })
+    }
+    return jsonResponse({ currency: '人民币' })
+  })
+  await withFetch(fetchImpl, async () => {
+    const { ctx, registered } = createContext()
+    apply(ctx, { baseUrl: 'https://nexus.test', campusApiUrl: 'http://127.0.0.1:8791' })
+    const slots = registered.find((tool) => tool.name === 'eit_campus_venue_slots')
+    const value = await slots.execute({ venue: '羽毛球馆', day: '2026-12-08' }, {})
+    assert.equal(value.ok, true)
+    // The on-demand manager probes health first; the service is healthy, so
+    // nothing is spawned and the slots request follows unchanged.
+    assert.equal(calls.length, 2)
+    assert.equal(calls[0].url.pathname, '/api/v1/health')
+    assert.equal(calls[1].url.origin, 'http://127.0.0.1:8791')
+    assert.equal(calls[1].url.pathname, '/api/v1/venue/slots')
+    assert.equal(calls[1].url.searchParams.get('venue'), '羽毛球馆')
+    assert.equal(calls[1].url.searchParams.get('day'), '2026-12-08')
+    assert.equal(calls[1].init.headers['x-eit-client'], 'eit-campus-agent')
+    assert.equal(Object.hasOwn(calls[1].init.headers, 'cookie'), false)
+  })
+})
+
+test('campusAutoStart=false skips the health probe and keeps the direct request', async () => {
+  const { fetchImpl, calls } = mockFetch(() => jsonResponse({ currency: '人民币' }))
+  await withFetch(fetchImpl, async () => {
+    const { ctx, registered } = createContext()
+    apply(ctx, { baseUrl: 'https://nexus.test', campusAutoStart: false })
+    const slots = registered.find((tool) => tool.name === 'eit_campus_venue_slots')
+    const value = await slots.execute({ venue: '羽毛球馆', day: '2026-12-08' }, {})
+    assert.equal(value.ok, true)
+    assert.equal(calls.length, 1)
+    assert.equal(calls[0].url.pathname, '/api/v1/venue/slots')
   })
 })
 

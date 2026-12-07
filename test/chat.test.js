@@ -5,7 +5,9 @@ import { createNexusClient } from '../src/client.js'
 import { buildToolDefinitions } from '../src/tools/index.js'
 import {
   CHAT_TOOL_NAME,
+  chatPresentationMeta,
   foldChatStream,
+  mapActionCard,
   normalizeSessionCookie,
   renderChat,
   resolveSessionCookie,
@@ -29,6 +31,9 @@ function chatSettings(overrides = {}) {
 function chatFetch(chunks, { chatId = 'chat-1', open = false } = {}) {
   return mockFetch((call) => {
     if (call.url.pathname === '/api/chats') return jsonResponse({ id: chatId, title: '新对话', updated: 0 })
+    if (call.url.pathname === `/api/chats/${chatId}` && call.init.method === 'GET') {
+      return jsonResponse({ id: chatId, title: '新对话', updated: 0, actions: [] })
+    }
     if (call.url.pathname.endsWith('/send')) return open ? openStreamResponse(chunks) : streamResponse(chunks)
     throw new Error(`unexpected request ${call.url.pathname}`)
   })
@@ -38,14 +43,29 @@ test('the chat tool is absent unless enableChat is true', () => {
   const settings = settingsFor()
   const client = createNexusClient({ settings, fetchImpl: mockFetch(() => jsonResponse({})).fetchImpl })
   const names = buildToolDefinitions({ settings, client }).map((tool) => tool.name)
-  assert.deepEqual(names, ['eit_nexus_status', 'eit_nexus_search'])
+  assert.deepEqual(names, [
+    'eit_nexus_status',
+    'eit_nexus_search',
+    'eit_campus_venue_availability',
+    'eit_campus_venue_slots',
+    'eit_campus_booking_status',
+    'eit_campus_booking_prepare',
+  ])
 
   const enabled = chatSettings()
   const enabledNames = buildToolDefinitions({
     settings: enabled,
     client: createNexusClient({ settings: enabled, fetchImpl: mockFetch(() => jsonResponse({})).fetchImpl }),
   }).map((tool) => tool.name)
-  assert.deepEqual(enabledNames, ['eit_nexus_status', 'eit_nexus_search', CHAT_TOOL_NAME])
+  assert.deepEqual(enabledNames, [
+    'eit_nexus_status',
+    'eit_nexus_search',
+    'eit_campus_venue_availability',
+    'eit_campus_venue_slots',
+    'eit_campus_booking_status',
+    'eit_campus_booking_prepare',
+    CHAT_TOOL_NAME,
+  ])
 })
 
 test('the chat tool omits isConcurrencySafe and has explicit object schemas', () => {
@@ -58,6 +78,25 @@ test('the chat tool omits isConcurrencySafe and has explicit object schemas', ()
   assert.deepEqual(chat.parameters.required, ['text'])
   assert.equal(chat.output.schema.type, 'object')
   assert.equal(chat.output.schema.properties.actions.type, 'array')
+  assert.equal(chat.output.schema.properties.actions.items.additionalProperties, false)
+  for (const field of ['turn_id', 'schedule_check', 'items', 'records_url', 'repeat']) {
+    assert.ok(chat.output.schema.properties.actions.items.properties[field], field)
+  }
+  assert.equal(typeof chat.output.presentationMeta, 'function')
+  assert.deepEqual(
+    chat.output.presentationMeta(
+      { text: '你好' },
+      {
+        chatId: 'c1',
+        answer: '',
+        actions: [
+          { id: 'a1', kind: 'booking', status: 'pending', summary: '预约' },
+          { id: 'p1', kind: 'print_job', status: 'pending', summary: '打印' },
+        ],
+      },
+    ),
+    { v: 1, chatId: 'c1', cards: [{ id: 'a1', kind: 'booking', status: 'pending', summary: '预约' }] },
+  )
   assert.ok(chat.timeoutMs > settings.chatTimeoutMs)
 })
 
@@ -134,10 +173,18 @@ test('a full turn creates a chat, streams chunked frames, and folds new_round', 
   assert.equal(result.truncated, false)
   assert.equal(result.error, undefined)
   assert.deepEqual(result.actions, [
-    { id: 'a1', kind: 'booking', status: 'pending', summary: '预约 羽毛球 18:00' },
+    {
+      id: 'a1',
+      kind: 'booking',
+      status: 'pending',
+      summary: '预约 羽毛球 18:00',
+      turn_id: 3,
+      schedule_check: { status: 'ok' },
+    },
   ])
+  assert.equal(Object.hasOwn(result, 'presentationMeta'), false)
 
-  assert.equal(mock.calls.length, 2)
+  assert.equal(mock.calls.length, 3)
   assert.equal(mock.calls[0].init.method, 'POST')
   assert.equal(mock.calls[0].url.pathname, '/api/chats')
   assert.equal(mock.calls[0].init.headers.origin, settings.origin)
@@ -157,8 +204,52 @@ test('a supplied chatId skips chat creation and is URL-encoded on the send path'
     { text: '你好', chatId: 'chat-9' },
   )
   assert.equal(result.ok, true)
-  assert.equal(mock.calls.length, 1)
+  assert.equal(mock.calls.length, 2)
   assert.equal(mock.calls[0].url.pathname, '/api/chats/chat-9/send')
+  assert.equal(mock.calls[1].url.pathname, '/api/chats/chat-9')
+  assert.equal(mock.calls[1].init.method, 'GET')
+})
+
+test('a generated credential adds a fresh path-bound campus authorization to send', async () => {
+  const settings = chatSettings()
+  const pair = await crypto.subtle.generateKey(
+    { name: 'RSA-OAEP', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
+    true,
+    ['encrypt', 'decrypt'],
+  )
+  const publicKey = Buffer.from(await crypto.subtle.exportKey('spki', pair.publicKey)).toString('base64')
+  const campusEnvelope = 'fake-encrypted-campus-envelope'
+  const record = JSON.stringify({ v: 1, cookie: COOKIE_VALUE, campusEnvelope })
+  const mock = mockFetch((call) => {
+    if (call.url.pathname === '/api/chats') return jsonResponse({ id: 'chat-1' })
+    if (call.url.pathname === '/api/secure-input/challenge') {
+      assert.equal(call.init.headers.cookie, `eit_session=${COOKIE_VALUE}`)
+      assert.deepEqual(JSON.parse(call.init.body), {
+        path: '/api/chats/chat-1/send', method: 'POST', purpose: 'grant',
+      })
+      return jsonResponse({ challenge: 'fake-challenge', public_key: publicKey })
+    }
+    if (call.url.pathname === '/api/chats/chat-1' && call.init.method === 'GET') {
+      return jsonResponse({ id: 'chat-1', actions: [] })
+    }
+    if (call.url.pathname === '/api/chats/chat-1/send') {
+      assert.match(call.init.headers.authorization, /^EITCampus1 [A-Za-z0-9+/=]+$/)
+      assert.doesNotMatch(call.init.headers.authorization, new RegExp(campusEnvelope))
+      return streamResponse([sseFrame('delta', '已授权'), sseFrame('done', true)])
+    }
+    throw new Error(`unexpected request ${call.url.pathname}`)
+  })
+  const client = createNexusClient({ settings, fetchImpl: mock.fetchImpl })
+  const result = await runChat({
+    settings,
+    client,
+    env: {},
+    credentials: { resolve: async () => ({ value: record }) },
+  }, { text: '你好' })
+  assert.equal(result.ok, true)
+  assert.equal(result.answer, '已授权')
+  assert.equal(mock.calls.length, 4)
+  assert.doesNotMatch(JSON.stringify(result), /fake-encrypted-campus-envelope|cookie-value-for-tests/)
 })
 
 test('a service-returned chat id with reserved characters is encoded on the path', async () => {
@@ -296,17 +387,35 @@ test('normalizeSessionCookie accepts the shapes a cookie can arrive in', () => {
   assert.equal(normalizeSessionCookie(undefined), '')
 })
 
-test('resolveSessionCookie never invents a value from a broken store', async () => {
-  const value = await resolveSessionCookie({
-    credentials: {
-      resolve: () => {
-        throw new Error('boom')
+test('resolveSessionCookie reports a broken credential service instead of inventing a value', async () => {
+  await assert.rejects(
+    resolveSessionCookie({
+      credentials: {
+        resolve: () => {
+          throw new Error('boom')
+        },
       },
+      env: {},
+      name: ENV_NAME,
+    }),
+    (error) => {
+      assert.equal(error.code, 'credential_unavailable')
+      assert.match(error.message, /凭据服务状态|重新保存/)
+      return true
     },
-    env: {},
-    name: ENV_NAME,
-  })
-  assert.equal(value, '')
+  )
+})
+
+test('resolveSessionCookie rejects malformed copied values with an actionable error', async () => {
+  await assert.rejects(
+    resolveSessionCookie({ credentials: { resolve: async () => 'eit_session=中文值' }, env: {}, name: ENV_NAME }),
+    (error) => {
+      assert.equal(error.code, 'invalid_credential')
+      assert.match(error.message, /原始 Value/)
+      return true
+    },
+  )
+  assert.equal(normalizeSessionCookie('中文值'), '')
 })
 
 test('chat argument validation enforces lengths and safe chat ids', () => {
@@ -315,7 +424,9 @@ test('chat argument validation enforces lengths and safe chat ids', () => {
   for (const bad of ['..', 'a/b', '-abc', 'a b', 'x'.repeat(129)]) {
     assert.throws(() => validateChatArguments({ text: 'x', chatId: bad }), /chatId/, bad)
   }
-  assert.deepEqual(validateChatArguments({ text: ' hi ', chatId: ' abc-1 ' }), { text: 'hi', chatId: 'abc-1' })
+  assert.deepEqual(validateChatArguments({ text: ' hi ', chatId: ' abc-1 ' }), { text: 'hi', chatId: 'abc-1', day: '' })
+  assert.deepEqual(validateChatArguments({ text: '查课', day: '2026-12-07' }), { text: '查课', chatId: '', day: '2026-12-07' })
+  assert.throws(() => validateChatArguments({ text: '查课', day: '2026-02-30' }), /day/)
 })
 
 test('foldChatStream ignores repeated turn frames and non-JSON data', async () => {
@@ -326,6 +437,109 @@ test('foldChatStream ignores repeated turn frames and non-JSON data', async () =
   assert.equal(result.ok, true)
   assert.equal(result.answer, 'X')
   assert.equal(result.completed, true)
+})
+
+test('mapActionCard passes booking fields through, bounded and redacted', () => {
+  const marker = 'cookie-value-for-tests'
+  const card = mapActionCard(
+    {
+      id: 'a1',
+      kind: 'booking',
+      status: 'done',
+      summary: `预约 A1 场地 ${marker}`,
+      result: '已提交，等待校方回执',
+      expires: 1765000000,
+      turn_id: 42,
+      schedule_check: {
+        status: 'conflict',
+        message: '与课表 15:30 的实验课重叠',
+        source: 'https://eis.example/schedule',
+      },
+      items: [{ label: '场地', value: 'A1' }, '备用', 3, true, { nested: { deep: 1 } }],
+      records_url: 'https://nexus.example/records/1',
+      repeat: true,
+      unexpected: 'dropped',
+    },
+    [marker],
+  )
+  assert.deepEqual(card, {
+    id: 'a1',
+    kind: 'booking',
+    status: 'done',
+    summary: '预约 A1 场地 [redacted]',
+    result: '已提交，等待校方回执',
+    expires: 1765000000,
+    turn_id: 42,
+    schedule_check: {
+      status: 'conflict',
+      message: '与课表 15:30 的实验课重叠',
+      source: 'https://eis.example/schedule',
+    },
+    items: [{ label: '场地', value: 'A1' }, '备用', 3, true],
+    records_url: 'https://nexus.example/records/1',
+    repeat: true,
+  })
+  assert.equal(Object.hasOwn(card, 'unexpected'), false)
+})
+
+test('mapActionCard preserves multiline booking summaries and receipts', () => {
+  const card = mapActionCard({
+    id: 'a1', kind: 'booking', status: 'pending',
+    summary: '羽毛球馆 A1\n2099-01-01 18:00-19:00',
+    result: '第一行回执\n第二行回执',
+  })
+  assert.equal(card.summary, '羽毛球馆 A1\n2099-01-01 18:00-19:00')
+  assert.equal(card.result, '第一行回执\n第二行回执')
+})
+
+test('mapActionCard bounds text and items and drops unsafe or empty extras', () => {
+  const card = mapActionCard({
+    summary: 'x'.repeat(500),
+    items: Array.from({ length: 25 }, (_, index) => `i${index}`),
+    records_url: 'javascript:alert(1)',
+    repeat: false,
+    schedule_check: { status: '', message: '' },
+  })
+  assert.equal(card.summary.length, 300)
+  assert.equal(card.items.length, 20)
+  assert.equal(card.items[0], 'i0')
+  for (const field of ['records_url', 'repeat', 'schedule_check']) {
+    assert.equal(Object.hasOwn(card, field), false, field)
+  }
+})
+
+test('chatPresentationMeta keeps at most ten booking cards and stays presentation-only', () => {
+  const booking = (n) => ({
+    id: `a${n}`,
+    kind: 'booking',
+    status: 'pending',
+    summary: `预约 ${n}`,
+    turn_id: n,
+    schedule_check: { status: 'clear', message: '已核对课表' },
+  })
+  const actions = [
+    booking(1),
+    { id: 'p1', kind: 'print_job', status: 'pending', summary: '打印' },
+    ...Array.from({ length: 12 }, (_, index) => booking(index + 2)),
+  ]
+  const meta = chatPresentationMeta({ text: '你好' }, { chatId: 'c1', answer: '', actions })
+  assert.equal(meta.v, 1)
+  assert.equal(meta.chatId, 'c1')
+  assert.equal(meta.cards.length, 10)
+  assert.ok(meta.cards.every((card) => card.kind === 'booking'))
+  assert.deepEqual(meta.cards[0], {
+    id: 'a1',
+    kind: 'booking',
+    status: 'pending',
+    summary: '预约 1',
+    turn_id: 1,
+    schedule_check: { status: 'clear', message: '已核对课表' },
+  })
+
+  const empty = chatPresentationMeta(undefined, undefined)
+  assert.deepEqual(empty, { v: 1, chatId: '', cards: [] })
+  const fromArgs = chatPresentationMeta({ chatId: 'c2' }, { actions: [] })
+  assert.deepEqual(fromArgs, { v: 1, chatId: 'c2', cards: [] })
 })
 
 test('chat render surfaces the answer, the card warning, and failures', async () => {
@@ -345,6 +559,7 @@ test('chat render surfaces the answer, the card warning, and failures', async ()
         summary: '预约',
         result: '等待本人在站点确认',
         expires: 1765000000,
+        schedule_check: { status: 'clear', message: '已核对课表' },
       },
     ],
     error: null,
@@ -353,7 +568,10 @@ test('chat render surfaces the answer, the card warning, and failures', async ()
   assert.match(ok[0].text, /答案是 42/)
   assert.match(ok[0].text, /确认/)
   assert.match(ok[0].text, /不可信/)
+  assert.match(ok[0].text, /DSH 预约卡片/)
+  assert.match(ok[0].text, /不会自动确认/)
   assert.match(ok[0].text, /结果：等待本人在站点确认/)
+  assert.match(ok[0].text, /课表核对：clear · 已核对课表/)
   assert.match(ok[0].text, /expires: 1765000000/)
 
   const failed = renderChat({
@@ -369,6 +587,25 @@ test('chat render surfaces the answer, the card warning, and failures', async ()
   })
   assert.match(failed[0].text, /未完成/)
   assert.match(failed[0].text, /模型超时/)
+})
+
+test('chat render only reports non-booking actions and never offers confirmation', () => {
+  const rendered = renderChat({
+    ok: true,
+    chatId: 'c1',
+    answer: '已生成打印卡',
+    completed: true,
+    saved: false,
+    rounds: 0,
+    truncated: false,
+    actions: [{ id: 'p1', kind: 'print_job', status: 'pending', summary: '打印 2 页' }],
+    error: null,
+  })
+  const text = rendered[0].text
+  assert.match(text, /其他动作仅报告/)
+  assert.match(text, /请在 EIT Nexus 站点上由本人确认/)
+  assert.doesNotMatch(text, /DSH 预约卡片/)
+  assert.doesNotMatch(text, /自动确认/)
 })
 
 test('the SSE reader tolerates CRLF frames and a trailing frame without a blank line', async () => {

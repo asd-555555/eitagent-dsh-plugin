@@ -1,9 +1,12 @@
+import z from '@deepseek-ai/schemastery'
 import { ConfigError } from './errors.js'
 
 /**
  * @typedef {object} NexusSettings
  * @property {string} baseUrl normalized origin plus path, no trailing slash
  * @property {string} origin scheme + host + port, used for the Origin header
+ * @property {string} campusApiUrl normalized local EIT Campus Agent address
+ * @property {boolean} campusAutoStart start the local Campus Agent on demand
  * @property {number} timeoutMs
  * @property {number} chatTimeoutMs
  * @property {boolean} enableChat
@@ -12,10 +15,23 @@ import { ConfigError } from './errors.js'
 
 export const DEFAULTS = Object.freeze({
   baseUrl: 'https://nexus.ratemyeit.uk',
+  campusApiUrl: 'http://127.0.0.1:8790',
+  campusAutoStart: true,
   timeoutMs: 30000,
   chatTimeoutMs: 180000,
   enableChat: false,
   sessionCookieEnv: 'EIT_NEXUS_SESSION_COOKIE',
+})
+
+/** Editable Host row schema used by the Plugins configuration page. */
+export const Config = z.object({
+  baseUrl: z.string().default(DEFAULTS.baseUrl).volatile(),
+  campusApiUrl: z.string().default(DEFAULTS.campusApiUrl).volatile(),
+  campusAutoStart: z.boolean().default(DEFAULTS.campusAutoStart).volatile(),
+  timeoutMs: z.number().default(DEFAULTS.timeoutMs).volatile(),
+  chatTimeoutMs: z.number().default(DEFAULTS.chatTimeoutMs).volatile(),
+  enableChat: z.boolean().default(DEFAULTS.enableChat).volatile(),
+  sessionCookieEnv: z.string().default(DEFAULTS.sessionCookieEnv).volatile(),
 })
 
 /** Keys a profile row may set; anything else is rejected, including secrets. */
@@ -28,22 +44,26 @@ const LOOPBACK = /^(?:localhost|127(?:\.\d{1,3}){3}|\[::1\]|::1)$/i
 /**
  * Validate and normalize a plugin config row.
  *
- * There is no schema library here on purpose: the plugin has zero runtime npm
- * dependencies, and an explicit error message per field is more useful than a
- * generic schema complaint. Unknown keys are rejected rather than ignored so a
- * credential accidentally placed in config fails activation instead of being
- * silently forwarded to the service.
+ * Validation stays explicit at the business boundary in addition to the Host
+ * schema: an invalid URL or timeout gets a specific Chinese diagnostic. Unknown
+ * keys are rejected rather than ignored so a credential accidentally placed in
+ * config fails activation instead of being silently forwarded to the service.
  *
  * @param {unknown} input
  * @returns {NexusSettings}
  */
 export function normalizeConfig(input) {
+  input = readVolatile(input)
   if (input === undefined || input === null) input = {}
   if (typeof input !== 'object' || Array.isArray(input)) {
     throw new ConfigError('插件配置必须是一个对象。')
   }
+  const source = { ...input }
+  for (const key of CONFIG_KEYS) {
+    if (Object.hasOwn(source, key)) source[key] = readVolatile(source[key])
+  }
 
-  const unknown = Object.keys(input).filter((key) => !CONFIG_KEYS.includes(key))
+  const unknown = Object.keys(source).filter((key) => !CONFIG_KEYS.includes(key))
   if (unknown.length > 0) {
     throw new ConfigError(
       `配置项无法识别：${unknown.join('、')}。允许的配置项为 ${CONFIG_KEYS.join('、')}；` +
@@ -51,15 +71,22 @@ export function normalizeConfig(input) {
     )
   }
 
-  const baseUrl = normalizeBaseUrl(input.baseUrl === undefined ? DEFAULTS.baseUrl : input.baseUrl)
-  const timeoutMs = positiveInt('timeoutMs', input.timeoutMs, DEFAULTS.timeoutMs)
-  const chatTimeoutMs = positiveInt('chatTimeoutMs', input.chatTimeoutMs, DEFAULTS.chatTimeoutMs)
-  const enableChat = booleanValue('enableChat', input.enableChat, DEFAULTS.enableChat)
-  const sessionCookieEnv = envName(input.sessionCookieEnv === undefined ? DEFAULTS.sessionCookieEnv : input.sessionCookieEnv)
+  const baseUrl = normalizeUrl('baseUrl', source.baseUrl === undefined ? DEFAULTS.baseUrl : source.baseUrl)
+  const campusApiUrl = normalizeUrl(
+    'campusApiUrl',
+    source.campusApiUrl === undefined ? DEFAULTS.campusApiUrl : source.campusApiUrl,
+  )
+  const campusAutoStart = booleanValue('campusAutoStart', source.campusAutoStart, DEFAULTS.campusAutoStart)
+  const timeoutMs = positiveInt('timeoutMs', source.timeoutMs, DEFAULTS.timeoutMs)
+  const chatTimeoutMs = positiveInt('chatTimeoutMs', source.chatTimeoutMs, DEFAULTS.chatTimeoutMs)
+  const enableChat = booleanValue('enableChat', source.enableChat, DEFAULTS.enableChat)
+  const sessionCookieEnv = envName(source.sessionCookieEnv === undefined ? DEFAULTS.sessionCookieEnv : source.sessionCookieEnv)
 
   return Object.freeze({
     baseUrl,
     origin: new URL(baseUrl).origin,
+    campusApiUrl,
+    campusAutoStart,
     timeoutMs,
     chatTimeoutMs,
     enableChat,
@@ -67,27 +94,46 @@ export function normalizeConfig(input) {
   })
 }
 
-function normalizeBaseUrl(value) {
+function readVolatile(value) {
+  return typeof value === 'object' && value !== null && typeof value.get === 'function'
+    ? value.get()
+    : value
+}
+
+/** Live view over DSH volatile values; ordinary configs remain static values. */
+export function createLiveSettings(config) {
+  normalizeConfig(config)
+  const settings = {}
+  for (const key of [...CONFIG_KEYS, 'origin']) {
+    Object.defineProperty(settings, key, {
+      enumerable: true,
+      get: () => normalizeConfig(config)[key],
+    })
+  }
+  return Object.freeze(settings)
+}
+
+function normalizeUrl(name, value) {
   if (typeof value !== 'string' || !value.trim()) {
-    throw new ConfigError('baseUrl 必须是非空字符串。')
+    throw new ConfigError(`${name} 必须是非空字符串。`)
   }
   let url
   try {
     url = new URL(value.trim())
   } catch {
-    throw new ConfigError('baseUrl 不是合法的 URL。')
+    throw new ConfigError(`${name} 不是合法的 URL。`)
   }
   if (url.protocol !== 'https:' && url.protocol !== 'http:') {
-    throw new ConfigError('baseUrl 只允许 https:，或回环地址使用 http:。')
+    throw new ConfigError(`${name} 只允许 https:，或回环地址使用 http:。`)
   }
   if (url.username || url.password) {
-    throw new ConfigError('baseUrl 不能包含用户名或密码。')
+    throw new ConfigError(`${name} 不能包含用户名或密码。`)
   }
-  if (url.search) throw new ConfigError('baseUrl 不能带查询串。')
-  if (url.hash) throw new ConfigError('baseUrl 不能带片段。')
-  if (!url.hostname) throw new ConfigError('baseUrl 缺少主机名。')
+  if (url.search) throw new ConfigError(`${name} 不能带查询串。`)
+  if (url.hash) throw new ConfigError(`${name} 不能带片段。`)
+  if (!url.hostname) throw new ConfigError(`${name} 缺少主机名。`)
   if (url.protocol === 'http:' && !LOOPBACK.test(url.hostname)) {
-    throw new ConfigError('非回环地址的 baseUrl 必须使用 https:。')
+    throw new ConfigError(`非回环地址的 ${name} 必须使用 https:。`)
   }
   const path = url.pathname.replace(/\/+$/, '')
   return `${url.protocol}//${url.host}${path}`

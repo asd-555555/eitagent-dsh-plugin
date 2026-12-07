@@ -190,7 +190,7 @@ export function createRequester({ settings, fetchImpl }) {
     const init = { method, headers, redirect: 'error' }
     if (options.json !== undefined) {
       init.body = JSON.stringify(options.json)
-      headers['content-type'] = 'application/json'
+      headers['content-type'] = options.contentType || 'application/json'
     }
     const url = buildUrl(settings.baseUrl, target, options.query)
     const link = linkAbort(options.signal, options.timeoutMs ?? settings.timeoutMs)
@@ -205,41 +205,44 @@ export function createRequester({ settings, fetchImpl }) {
     return { response, link, url }
   }
 
-  return {
-    /**
-     * @param {string} target
-     * @param {object} [options]
-     * @returns {Promise<unknown>}
-     */
-    async json(target, options = {}) {
-      const { response, link } = await open(target, options)
-      const secrets = options.secrets || []
-      const timeoutMs = options.timeoutMs ?? settings.timeoutMs
-      const readOrTranslate = async (maxBytes) => {
-        try {
-          return await readBounded(response, maxBytes)
-        } catch (error) {
-          if (error instanceof EitError) throw error
-          throw translateFetchError(error, { link, signal: options.signal, timeoutMs, secrets })
-        }
-      }
+  /** Read JSON and retain response headers for the explicit login flow. */
+  async function jsonRaw(target, options = {}) {
+    const { response, link } = await open(target, options)
+    const secrets = options.secrets || []
+    const timeoutMs = options.timeoutMs ?? settings.timeoutMs
+    const readOrTranslate = async (maxBytes) => {
       try {
-        if (!response.ok) {
-          const body = await readOrTranslate(MAX_ERROR_BYTES).catch(() => '')
-          throw httpStatusError(response.status, body, secrets)
-        }
-        const text = await readOrTranslate(options.maxBytes ?? MAX_JSON_BYTES)
-        const trimmed = text.trim()
-        if (!trimmed) return null
-        try {
-          return JSON.parse(trimmed)
-        } catch {
-          throw new EitError('invalid_response', 'EIT Nexus 返回的内容不是合法 JSON。')
-        }
-      } finally {
-        link.dispose()
+        return await readBounded(response, maxBytes)
+      } catch (error) {
+        if (error instanceof EitError) throw error
+        throw translateFetchError(error, { link, signal: options.signal, timeoutMs, secrets })
       }
+    }
+    try {
+      if (!response.ok) {
+        const body = await readOrTranslate(MAX_ERROR_BYTES).catch(() => '')
+        throw httpStatusError(response.status, body, secrets)
+      }
+      const text = await readOrTranslate(options.maxBytes ?? MAX_JSON_BYTES)
+      const trimmed = text.trim()
+      if (!trimmed) return { value: null, response }
+      try {
+        return { value: JSON.parse(trimmed), response }
+      } catch {
+        throw new EitError('invalid_response', 'EIT Nexus 返回的内容不是合法 JSON。')
+      }
+    } finally {
+      link.dispose()
+    }
+  }
+
+  return {
+    /** @returns {Promise<unknown>} */
+    async json(target, options = {}) {
+      return (await jsonRaw(target, options)).value
     },
+
+    jsonRaw,
 
     /**
      * Open an event-stream response. The caller owns `dispose`.
@@ -274,6 +277,9 @@ function translateFetchError(error, { link, signal, timeoutMs, secrets }) {
   if (signal?.aborted) {
     return new EitError('aborted', '请求已取消。', { cause: error })
   }
+  const causeCode = typeof error?.cause?.code === 'string' && /^[A-Za-z0-9_:-]{1,40}$/.test(error.cause.code)
+    ? ` [${error.cause.code}]`
+    : ''
   const detail = clipText(redactSecrets(error instanceof Error ? error.message : String(error), secrets), 180)
-  return new EitError('network', clipText(`无法连接 EIT Nexus：${detail || '网络错误'}`, 300), { cause: error })
+  return new EitError('network', clipText(`无法连接 EIT Nexus：${detail || '网络错误'}${causeCode}`, 300), { cause: error })
 }

@@ -5,11 +5,16 @@
       config:
         # EIT Nexus 站点地址：https，或仅回环地址可用 http。
         baseUrl: https://nexus.ratemyeit.uk
+        # 本地 EIT Campus Agent 地址：默认回环，非回环地址必须使用 https；修改后立即生效，无需重启。
+        campusApiUrl: http://127.0.0.1:8790
+        # 按需启动本地 Campus Agent：工具调用时自动拉起，调用结束只关闭插件自己拉起的进程；
+        # 设为 false 则不自动启动，需要自行常驻服务。远程地址永远不会被自动启动。
+        campusAutoStart: true
         # 公开读请求超时（毫秒，正整数）。
         timeoutMs: 30000
         # 聊天整轮 SSE 超时（毫秒，正整数，仅 enableChat 时生效）。
         chatTimeoutMs: 180000
         # 默认只开放公开状态与公开检索；聊天必须显式打开。
         enableChat: false
-        # 会话 Cookie 的环境变量名；凭据本身严禁写进配置。
+        # 会话 Cookie 的 DSH 凭据记录名；环境变量仅作开发回退，凭据本身严禁写进配置。
         sessionCookieEnv: EIT_NEXUS_SESSION_COOKIE

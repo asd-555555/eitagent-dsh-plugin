@@ -2,19 +2,22 @@
   "name": "@asd-555555/eitagent-dsh-plugin",
   "version": "0.1.0",
   "private": true,
-  "description": "EIT Nexus public status and search tools for DeepSeek Harness, plus an opt-in chat tool that reports Nexus action cards without confirming them.",
+  "description": "EIT Nexus status, search, chat, and user-confirmed sports booking cards for DeepSeek Harness.",
   "type": "module",
   "main": "./index.js",
   "exports": {
     ".": "./index.js",
+    "./client": "./client.js",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
   },
   "files": [
     "index.js",
+    "client.js",
     "src",
     "cordis.patch.yml",
     "locale/*.json",
+    "docs",
     "icon.svg"
   ],
   "scripts": {
@@ -23,7 +26,27 @@
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-api-remotes",
+        "@deepseek-ai/dsh-client-ui-tool",
+        "@deepseek-ai/dsh-client-ui-chat",
+        "@deepseek-ai/dsh-client-ui-plugin-manager"
+      ]
     }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "4.1.0",
+    "@deepseek-ai/schemastery": "3.19.0",
+    "zod": "4.6.6"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "4.1.0",
+    "@deepseek-ai/schemastery": "3.19.0",
+    "zod": "4.6.6"
   },
   "engines": {
     "dsh": ">=0.2.2-rc.5 <0.3.0-0"

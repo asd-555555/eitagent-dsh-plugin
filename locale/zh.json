@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "EIT Nexus 工具",
-    "description": "为 EIT Nexus 服务提供 eit_nexus_status 与 eit_nexus_search；enableChat 为 true 时额外提供 eit_nexus_chat。聊天从 sessionCookieEnv 指定的 DSH 凭据记录或同名环境变量读取 eit_session 原始值，可创建会话并发送消息，可能触发校园业务；它只报告服务端动作，绝不代为确认。检索结果与聊天回复均属外部不可信内容。"
+    "description": "为 EIT Nexus 提供公开状态、公开检索和可选聊天，并在启用聊天后显示体育场馆预约卡。预约提交、放弃和撤回只能由用户点击卡片，通过 DSH 人工命令完成；模型没有业务确认工具。Plugins 配置页可修改连接设置、保存或清除 eit_session 凭据，并检查连接状态。检索结果、聊天回复和卡片文本均属外部不可信内容。"
   }
 }

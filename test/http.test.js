@@ -39,6 +39,65 @@ test('sendTurn POSTs text/files and URL-encodes the chat id', async () => {
   stream.dispose()
 })
 
+test('getChat GETs an encoded chat path without a body', async () => {
+  const { fetchImpl, calls } = mockFetch(() => jsonResponse({ id: 'cre/ate 1', actions: [] }))
+  const client = createNexusClient({ settings: settingsFor(), fetchImpl })
+  const chat = await client.getChat('cre/ate 1')
+  assert.equal(chat.id, 'cre/ate 1')
+  assert.equal(calls[0].url.pathname, '/api/chats/cre%2Fate%201')
+  assert.equal(calls[0].init.method, 'GET')
+  assert.equal(calls[0].init.body, undefined)
+  assert.equal(calls[0].init.headers.origin, undefined)
+  assert.equal(calls[0].init.headers['x-eit-client'], 'workspace')
+})
+
+test('confirm, cancel, and receipt check POST an encoded action path with no body', async () => {
+  const { fetchImpl, calls } = mockFetch(() => jsonResponse({ status: 'done' }))
+  const client = createNexusClient({ settings: settingsFor(), fetchImpl })
+  await client.confirmAction('ac/tion 1')
+  await client.cancelAction('ac/tion 2')
+  await client.checkReceipt('ac/tion 3')
+  assert.deepEqual(
+    calls.map((call) => call.url.pathname),
+    [
+      '/api/actions/ac%2Ftion%201/confirm',
+      '/api/actions/ac%2Ftion%202/cancel',
+      '/api/actions/ac%2Ftion%203/receipt/check',
+    ],
+  )
+  for (const call of calls) {
+    assert.equal(call.init.method, 'POST')
+    assert.equal(call.init.body, undefined)
+    assert.equal(call.init.headers['content-type'], undefined)
+    assert.equal(call.init.headers.origin, 'https://nexus.test')
+  }
+})
+
+test('previewCancellation sends a body only when an order number is non-empty', async () => {
+  const { fetchImpl, calls } = mockFetch(() => jsonResponse({ action: null }))
+  const client = createNexusClient({ settings: settingsFor(), fetchImpl })
+  await client.previewCancellation('ac/tion 1')
+  await client.previewCancellation('ac/tion 2', '')
+  await client.previewCancellation('ac/tion 3', ' ord-9 ')
+  await client.previewCancellation('ac/tion 4', { timeoutMs: 5000 })
+  assert.deepEqual(
+    calls.map((call) => call.url.pathname),
+    [
+      '/api/actions/ac%2Ftion%201/cancellation/preview',
+      '/api/actions/ac%2Ftion%202/cancellation/preview',
+      '/api/actions/ac%2Ftion%203/cancellation/preview',
+      '/api/actions/ac%2Ftion%204/cancellation/preview',
+    ],
+  )
+  assert.equal(calls[0].init.body, undefined)
+  assert.equal(calls[0].init.headers['content-type'], undefined)
+  assert.equal(calls[1].init.body, undefined)
+  assert.deepEqual(JSON.parse(calls[2].init.body), { order_number: 'ord-9' })
+  assert.equal(calls[2].init.headers['content-type'], 'application/json')
+  assert.equal(calls[3].init.body, undefined)
+  for (const call of calls) assert.equal(call.init.method, 'POST')
+})
+
 test('JSON bodies are parsed, and a non-2xx response becomes a bounded, redacted error', async () => {
   const cookieValue = 'cookie-value-123456'
   const { fetchImpl } = mockFetch(() =>
@@ -169,6 +228,19 @@ test('network failures are bounded and redacted', async () => {
     assert.equal(error.code, 'network')
     assert.doesNotMatch(error.message, new RegExp(cookieValue))
     assert.ok(error.message.length <= 300)
+    return true
+  })
+})
+
+test('network errors retain only a whitelisted underlying diagnostic code', async () => {
+  const cause = Object.assign(new Error('invalid header'), { code: 'ERR_INVALID_CHAR' })
+  const requester = createRequester({
+    settings: settingsFor(),
+    fetchImpl: mockFetch(() => { throw Object.assign(new Error('fetch failed'), { cause }) }).fetchImpl,
+  })
+  await assert.rejects(requester.json('/api/x'), (error) => {
+    assert.match(error.message, /ERR_INVALID_CHAR/)
+    assert.doesNotMatch(error.message, /invalid header/)
     return true
   })
 })
