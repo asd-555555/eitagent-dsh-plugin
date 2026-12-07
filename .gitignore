@@ -8,3 +8,5 @@ coverage/
 !.env.example
 .DS_Store
 Thumbs.db
+# 学长团队的开发手册：只留本机，不进仓库
+docs/EIT_Nexus_Developer_Handbook.pdf
