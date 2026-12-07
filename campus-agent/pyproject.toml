@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "eit-campus-agent"
+version = "0.1.0"
+description = "Direct, structured EIT campus tools without a chat intermediary"
+readme = "README.md"
+requires-python = ">=3.11,<3.15"
+license = { text = "UNLICENSED" }
+dependencies = [
+  "fastapi==0.165.0",
+  "uvicorn==0.54.0",
+  "httpx==0.28.1",
+  "beautifulsoup4==4.15.0",
+  "playwright==1.65.2",
+  "keyring==25.7.0",
+  "filelock==3.32.7",
+]
+
+[project.optional-dependencies]
+# Opt-in MCP client. The transport imports it lazily, so the default local
+# backend installs and runs without this extra.
+mcp = ["mcp==1.26.0"]
+
+[project.scripts]
+eit-campus-agent = "eit_campus.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
