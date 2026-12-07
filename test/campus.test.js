@@ -498,7 +498,7 @@ test('availability render is Chinese, cites source and times, and marks the data
   assert.match(text, /学校检查时间：2026-12-07T21:40:00\+08:00/)
   assert.match(text, /插件获取时间（UTC）：/)
   assert.match(text, /不可信/)
-  assert.match(text, /预约必须由本人在校方系统确认/)
+  assert.match(text, /预约必须由用户在校方系统确认/)
   assert.match(text, /可约场地/)
   assert.match(text, /A1 18:00-19:00（20元）；A2 19:00-20:00/)
   assert.match(text, /无可约时段/)

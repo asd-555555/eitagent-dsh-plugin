@@ -185,7 +185,7 @@ async def fill_school_login(page, *, explain=False):
     owner = bound_owner.get()
     delegated = owner and credentials.browser_grant(owner[0])
     if not delegated and (not (owner[2] if owner else os.getenv("EIT_LOCAL_VAULT") == "1") or os.name != "nt"):
-        return failed("school_session", "学校登录会话已过期，请在本人设备上完成校方登录。")
+        return failed("school_session", "学校登录会话已过期，请在本机完成校方登录。")
     url = urlsplit(page.url)
     if public_origin(page.url, AUTH) and url.path == "/authserver/login":
         form = page.locator("form#pwdFromId:visible")
@@ -600,7 +600,7 @@ async def learning_courses(page, hosts):
             await page.goto("https://i.chaoxing.com/base", wait_until="domcontentloaded", timeout=15000)
             await resume_service(page, hosts)
     if not public_origin(page.url, "i.chaoxing.com"):
-        raise CampusError("learning_space", "学习通尚未进入本人教学空间。")
+        raise CampusError("learning_space", "学习通尚未进入当前账号的教学空间。")
     await page.get_by_role("heading", name="课程", exact=True).click(timeout=6500)
     content = page.frame_locator("iframe#frame_content")
     mine = content.get_by_text("我学的课", exact=True)

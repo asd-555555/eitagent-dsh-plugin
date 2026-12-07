@@ -1,6 +1,6 @@
 # EIT Campus Agent
 
-独立、单账号、无聊天中间人的校园工具服务。它通过 FastAPI 暴露结构化 HTTP 接口；本地后端复用经授权的 EIT Nexus 校园函数，未来可切换到学长提供的 MCP 后端。DSH 插件只负责工具调用、卡片和本人点击。
+随插件一起分发的单账号校园工具服务，通过 FastAPI 暴露结构化 HTTP 接口，不经过对话。本地后端复用经授权的 EIT Nexus 校园函数，未来可切换到 MCP 后端。DSH 插件只负责工具调用、卡片和用户点击。
 
 > 2026-12-07 已完成一次真实只读场馆查询：2026-12-08 羽毛球返回 1 个匹配场馆、6 组可约信息、0 组未核实，chat 调用为 0。离线测试与其他真实操作仍是不同验收层级；预约预览和提交尚未验收。
 
@@ -29,7 +29,7 @@ py -3.11 -m venv .venv
 .\.venv\Scripts\python.exe -m eit_campus --host 127.0.0.1 --port 8790
 ```
 
-首版只允许监听回环地址。**使用 Campus Agent 查询或预约时需要保持该 Python 服务运行；不使用时可以关闭，Nexus 搜索不受影响。**学校会话保存在本机浏览器 profile，重启服务通常不需要重新登录。所有 `/api/v1/` 的 POST 请求必须携带精确标头 `X-EIT-Client: eit-campus-agent`，缺失或错误会在读取请求体、修改草稿或调用学校后端之前被拒绝。访问日志默认关闭，避免把可确认的 actionId 写入日志。运行状态位于被 Git 排除的 `state/`；学校认证通过官方页面的可见浏览器窗口由本人完成，不通过聊天或插件日志传递密码。
+首版只允许监听回环地址。**使用 Campus Agent 查询或预约时需要保持该 Python 服务运行；不使用时可以关闭，Nexus 搜索不受影响。**学校会话保存在本机浏览器 profile，重启服务通常不需要重新登录。所有 `/api/v1/` 的 POST 请求必须携带精确标头 `X-EIT-Client: eit-campus-agent`，缺失或错误会在读取请求体、修改草稿或调用学校后端之前被拒绝。访问日志默认关闭，避免把可确认的 actionId 写入日志。运行状态位于被 Git 排除的 `state/`；学校认证通过官方页面的可见浏览器窗口由用户完成，不通过聊天或插件日志传递密码。
 
 ## API
 
@@ -49,7 +49,7 @@ py -3.11 -m venv .venv
 
 ## 显式只读实测
 
-首次使用时，在真实终端打开学校官方登录页，由本人只在浏览器中输入凭据：
+首次使用时，在真实终端打开学校官方登录页，由用户只在浏览器中输入凭据：
 
 ```powershell
 .\.venv\Scripts\python.exe checks\school_login.py
@@ -68,7 +68,7 @@ py -3.11 -m venv .venv
 统一后端接口位于 `src/eit_campus/backends/`。本地后端直接调用学校函数；MCP 后端使用白名单工具名和独立确认能力。默认 `local` 不加载 MCP SDK。预留配置：
 
 ```powershell
-# stdio（参数仅示例，等待学长提供实际启动命令）
+# stdio（参数仅示例，等待实际启动命令）
 .\.venv\Scripts\python.exe -m pip install -e ".[mcp]"
 .\.venv\Scripts\python.exe -m eit_campus --backend mcp --mcp-command "<command>"
 
@@ -78,7 +78,7 @@ py -3.11 -m venv .venv
 
 也可使用 `EIT_CAMPUS_BACKEND / EIT_CAMPUS_MCP_COMMAND / EIT_CAMPUS_MCP_URL`。两种 MCP endpoint 互斥；SDK 延迟导入，调用超时和关闭由服务生命周期管理。查询/prepare 走六个白名单工具，确认默认拒绝且没有配置开关可绕过。
 
-学长尚未提供实际 MCP transport/schema，因此目前只完成离线假 MCP 验收，真实 MCP 接入需另行联调。
+尚未取得实际的 MCP transport/schema，因此目前只完成离线假 MCP 验收，真实 MCP 接入需另行联调。
 
 ## 测试
 

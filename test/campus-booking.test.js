@@ -198,7 +198,7 @@ test('prepare POSTs the fixed draft request with the campus identity and seeds a
 
   const text = renderCampusBookingPrepare(result)[0].text
   assert.match(text, /停止/)
-  assert.match(text, /等待本人/)
+  assert.match(text, /等待用户/)
   assert.match(text, /确认提交/)
   assert.match(text, /不可信/)
 })

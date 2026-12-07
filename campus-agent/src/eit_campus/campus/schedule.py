@@ -226,7 +226,7 @@ def week_start(label):
 def check_origin(page):
     url = urlsplit(page.url)
     if (url.scheme, url.netloc, url.fragment) != ("https", HOST, "/schedule"):
-        raise CampusError("calendar_redirect", "教务系统尚未进入本人的日程安排页。", True)
+        raise CampusError("calendar_redirect", "教务系统尚未进入当前账号的日程安排页。", True)
 
 
 async def read_calendar(page, day, traffic=None, *, whole_week=False):

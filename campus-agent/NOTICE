@@ -1,8 +1,8 @@
 EIT Campus Agent — source provenance
 
 This private work adapts selected campus automation modules from the private
-EIT-Nexus-Server reference checkout at commit adfeca8 (2026-11-26), supplied by
-the project owner for this reuse. The reference checkout is not modified and is
+EIT-Nexus-Server reference checkout at commit adfeca8 (2026-11-26), provided for
+this reuse. The reference checkout is not modified and is
 not a runtime dependency.
 
 Adapted source area:
@@ -13,6 +13,6 @@ New integration, HTTP schemas, backend routing, draft persistence and tests are
 developed in this workspace. No upstream Git history, account data, credentials,
 browser profiles, model assets or indexes are copied.
 
-No LICENSE file was present in the reference checkout. The owner's instruction
-to reuse code is not treated as a public open-source license. Keep this work
+No LICENSE file was present in the reference checkout. Permission to reuse the
+code is not treated as a public open-source license. Keep this work
 private and obtain separate distribution permission before publishing.

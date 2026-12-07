@@ -557,7 +557,7 @@ test('chat render surfaces the answer, the card warning, and failures', async ()
         kind: 'booking',
         status: 'pending',
         summary: '预约',
-        result: '等待本人在站点确认',
+        result: '等待用户在站点确认',
         expires: 1765000000,
         schedule_check: { status: 'clear', message: '已核对课表' },
       },
@@ -570,7 +570,7 @@ test('chat render surfaces the answer, the card warning, and failures', async ()
   assert.match(ok[0].text, /不可信/)
   assert.match(ok[0].text, /预约卡片/)
   assert.match(ok[0].text, /不会自动确认/)
-  assert.match(ok[0].text, /结果：等待本人在站点确认/)
+  assert.match(ok[0].text, /结果：等待用户在站点确认/)
   assert.match(ok[0].text, /课表核对：clear · 已核对课表/)
   assert.match(ok[0].text, /expires: 1765000000/)
 
@@ -603,7 +603,7 @@ test('chat render only reports non-booking actions and never offers confirmation
   })
   const text = rendered[0].text
   assert.match(text, /其他动作仅报告/)
-  assert.match(text, /请在 EIT Nexus 站点上由本人确认/)
+  assert.match(text, /请在 EIT Nexus 站点上由用户确认/)
   assert.doesNotMatch(text, /预约卡片/)
   assert.doesNotMatch(text, /自动确认/)
 })

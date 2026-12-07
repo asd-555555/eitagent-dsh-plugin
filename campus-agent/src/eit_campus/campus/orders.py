@@ -43,7 +43,7 @@ async def loaded(page, action):
 async def owner_list(page):
     await loaded(page, lambda: page.goto(URL, wait_until="domcontentloaded", timeout=16000))
     if not public_origin(page.url, HOST) or urlsplit(page.url).path != PATH:
-        raise CampusError("orders_redirect", "学校尚未打开本人的预约记录。")
+        raise CampusError("orders_redirect", "学校尚未打开当前账号的预约记录。")
     root = page.locator(".containerWrap").filter(has=page.locator(".btnList1"))
     await root.locator(MINE).filter(has_text=re.compile("^我预约的$")).wait_for(timeout=6000)
     all_orders = root.locator(".btnList2 > div").filter(has_text=re.compile("^全部$"))

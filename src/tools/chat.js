@@ -407,7 +407,7 @@ export function renderChat(result) {
   if (pendingBookings.length > 0) {
     lines.push(
       `已核对到 ${pendingBookings.length} 张待确认预约卡。模型必须停止继续查询、生成同类草稿或重发本轮请求；` +
-        '即使用户消息要求预约，也应先等待本人在预约卡片中处理现有草稿。',
+        '即使用户消息要求预约，也应先等待用户在预约卡片中处理现有草稿。',
     )
     if (!result.ok) lines.push('本轮传输虽未确认完成，但服务端已有预约卡：禁止重试发送，只可刷新或核对。')
   }
@@ -428,9 +428,9 @@ export function renderChat(result) {
     const hasBooking = result.actions.some((card) => card.kind === 'booking')
     const hasOther = result.actions.some((card) => card.kind !== 'booking')
     if (hasBooking) {
-      lines.push('预约类操作：请在本次对话的预约卡片中由本人点击「确认提交」；插件不会自动确认，也不会代替你点击。')
+      lines.push('预约类操作：请在本次对话的预约卡片中由用户点击「确认提交」；插件不会自动确认，也不会代替用户点击。')
     }
-    if (hasOther) lines.push('其他动作仅报告；如需执行，请在 EIT Nexus 站点上由本人确认。')
+    if (hasOther) lines.push('其他动作仅报告；如需执行，请在 EIT Nexus 站点上由用户确认。')
   }
   return [{ type: 'text', text: lines.join('\n') }]
 }
@@ -441,7 +441,7 @@ export const CHAT_DESCRIPTION =
   '没有 chatId 时先新建会话，再发送文本，解析 SSE 后只读对账服务端会话动作卡。每个独立旧预约请求必须省略 chatId 以新建 Nexus 对话；仅同一预约的补充/核对才复用。' +
   '旧会话的日程核对必须传真实 day=YYYY-MM-DD，并在 text 中要求同时核对课表，以生成只读课程信息卡。' +
   '返回答案、chatId、完成/保存状态与动作卡；只要有 pending booking，模型必须立即停止继续查询、生成同类草稿或重发请求，' +
-  '等待本人点击。插件绝不自动确认任何校园操作。'
+  '等待用户点击。插件绝不自动确认任何校园操作。'
 
 export const CHAT_PARAMETERS = {
   type: 'object',
