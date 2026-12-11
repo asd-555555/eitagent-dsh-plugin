@@ -67,6 +67,14 @@ _PRE_SUBMIT_CODES = frozenset(
         "unknown_tool",
         "backend_closed",
         "confirmation_not_approved",
+        # The school adapters raise these only before their final submit click.
+        # They are refusals, not uncertain network outcomes.
+        "not_submitted",
+        "order_changed",
+        "order_not_found",
+        "order_number",
+        "school_session",
+        "school_credentials_rejected",
     }
 )
 
@@ -310,6 +318,15 @@ def create_app(backend: Any, store: SqliteActionStore) -> FastAPI:
         backend: Any = Depends(_backend),
         store: SqliteActionStore = Depends(_store),
     ) -> Any:
+        requested = {
+            "venue": params.venue,
+            "day": params.day.isoformat(),
+            "court": params.court,
+            "start": params.start,
+            "ground": params.ground,
+        }
+        if store.find_pending(kind="booking", args=requested) is not None:
+            return _error(409, "duplicate_pending", "相同场地和时段已有待确认草稿，请先处理现有卡片。")
         try:
             result = await backend.prepare_booking(**params.backend_kwargs())
         except TimeoutError:
@@ -334,6 +351,11 @@ def create_app(backend: Any, store: SqliteActionStore) -> FastAPI:
             "ground": params.ground,
             "expected": preview,
         }
+        # Re-check after the awaited school preview: a concurrent prepare may
+        # have created the same draft meanwhile. No await occurs between this
+        # check and create, so only one card reaches the confirmable store.
+        if store.find_pending(kind="booking", args=requested) is not None:
+            return _error(409, "duplicate_pending", "相同场地和时段已有待确认草稿，请先处理现有卡片。")
         action = store.create(
             kind="booking",
             args=fixed,
@@ -396,6 +418,8 @@ def create_app(backend: Any, store: SqliteActionStore) -> FastAPI:
             )
 
         fixed = {"order_number": order_number, "expected": preview}
+        if store.find_pending(kind="cancellation", args={"order_number": order_number}) is not None:
+            return _error(409, "duplicate_pending", "该订单已有待确认的撤回卡，请先处理现有卡片。")
         action = store.create(
             kind="cancellation",
             args=fixed,
@@ -455,6 +479,8 @@ def create_app(backend: Any, store: SqliteActionStore) -> FastAPI:
         if source.status != "done":
             status_text = clean_text(source.status, 20) or "未完成"
             return _error(409, "not_done", f"该预约当前为 {status_text}，不能撤回。")
+        if store.find_pending(kind="cancellation", source_id=source.id) is not None:
+            return _error(409, "duplicate_pending", "这笔预约已有待确认的撤回卡，请先处理现有卡片。")
 
         stored = source.args if isinstance(source.args, Mapping) else {}
         try:
@@ -509,6 +535,8 @@ def create_app(backend: Any, store: SqliteActionStore) -> FastAPI:
                 "后端返回的订单编号无效，未生成取消草稿。",
             )
 
+        if store.find_pending(kind="cancellation", source_id=source.id) is not None:
+            return _error(409, "duplicate_pending", "这笔预约已有待确认的撤回卡，请先处理现有卡片。")
         action = store.create(
             kind="cancellation",
             args={"order_number": order_number, "expected": preview},
@@ -556,6 +584,13 @@ def create_app(backend: Any, store: SqliteActionStore) -> FastAPI:
         if action.kind not in ("booking", "cancellation"):
             settled = store.finish(action.id, "failed", "草稿类型无法确认，未提交。")
             return ActionView.from_draft(settled)
+        if action.kind == "cancellation" and action.source_id:
+            source = store.get(action.source_id)
+            if source is not None and source.status == "revoked":
+                # Another cancellation (or the school itself) already settled the
+                # source. Never submit a stale pending cancellation again.
+                settled = store.finish(action.id, "done", "学校记录显示这笔预约已取消。")
+                return ActionView.from_draft(settled)
 
         try:
             if action.kind == "booking":

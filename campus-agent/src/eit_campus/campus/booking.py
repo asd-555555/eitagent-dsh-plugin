@@ -313,7 +313,7 @@ def slot_details(slot):
 
 async def booking_action(venue, day, court, start, commit=False, expected="", ground=""):
     if not re.fullmatch(r"(?:[01]?\d|2[0-3]):[0-5]\d", start):
-        raise ValueError("请输入校方显示的开始时间。")
+        raise CampusError("not_submitted", "请输入校方显示的开始时间。")
     start = start.zfill(5)
     clock_label = "0?" + start[1:] if start.startswith("0") else start
     date.fromisoformat(day)
@@ -324,24 +324,24 @@ async def booking_action(venue, day, court, start, commit=False, expected="", gr
         ground = selected_ground[0].strip() if selected_ground else ""
         areas = [v.strip() for v in await page.locator(".area-title").all_inner_texts()]
         if areas.count(court) != 1:
-            raise ValueError("场地列表已改变，请重新查询。")
+            raise CampusError("not_submitted", "场地列表已改变，请重新查询。")
         row = page.locator(".time-row").filter(
             has=page.locator(".timePoint").filter(has_text=re.compile("^" + clock_label + "$"))
         )
         if await row.count() != 1:
-            raise ValueError("时段已改变，请重新查询。")
+            raise CampusError("not_submitted", "时段已改变，请重新查询。")
         cell = row.locator(".time-cell").nth(areas.index(court))
         if not await cell.evaluate("e=>e.matches('.status-01,.status-02')"):
-            raise ValueError("此时段已不可用或需要付款，请在学校平台处理。")
+            raise CampusError("not_submitted", "此时段已不可用或需要付款，请在学校平台处理。")
         await cell.click()
         selected = page.locator(".slot-item")
         await selected.wait_for(timeout=3500)
         detail = " ".join((await selected.inner_text()).replace("×", "").split())
         selected_day = (await selected.locator(".slot-date").inner_text(timeout=3000)).split()[0]
         if selected_day not in (day, day[5:], day[5:].replace("-", "/"), day.replace("-", "/")):
-            raise ValueError("学校确认页的日期与请求不符。")
+            raise CampusError("not_submitted", "学校确认页的日期与请求不符。")
         if court not in detail or not re.search(r"(?<!\d)" + clock_label + r"(?!\d)", detail.replace("：", ":")) or (ground and ground not in detail):
-            raise ValueError("学校返回的选择和请求不符。")
+            raise CampusError("not_submitted", "学校返回的选择和请求不符。")
         await page.get_by_role("button", name="下一步", exact=True).click()
         final = page.get_by_role("button", name="确认预约", exact=True)
         await final.wait_for(timeout=7000)
@@ -350,7 +350,7 @@ async def booking_action(venue, day, court, start, commit=False, expected="", gr
             ends = {right for left, right in time_ranges(detail) if left == start}
             return {"preview": preview, "ground": ground, "end": ends.pop() if len(ends) == 1 else ""}
         if expected != preview or not public_origin(page.url, HOST):
-            raise ValueError("预约明细已有变化，请重新核对。")
+            raise CampusError("not_submitted", "预约明细已有变化，请重新核对。")
         try:
             await final.click()
             await page.get_by_text(re.compile("提交预约成功|预约成功|申请已提交")).first.wait_for(

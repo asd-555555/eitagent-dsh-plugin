@@ -620,7 +620,15 @@ export function createBookingService(context) {
             userText: error.message, error: { code: 'invalid_config', message: error.message },
           })
         }
-        const opts = { signal, secrets: [], timeoutMs: settings.timeoutMs }
+        // School selection/review/submit waits can exceed the short public-read
+        // timeout. Use the longer business-round budget for card operations;
+        // refresh remains a quick read. An expired running lease still recovers
+        // conservatively if the process itself is killed.
+        const opts = {
+          signal,
+          secrets: [],
+          timeoutMs: op === 'refresh' ? settings.timeoutMs : settings.chatTimeoutMs,
+        }
         return await execute(value, exec, [], opts, route)
       }
       const route = { campus: false, client }

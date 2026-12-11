@@ -1,4 +1,5 @@
 reference/
+.local/
 node_modules/
 coverage/
 *.tgz

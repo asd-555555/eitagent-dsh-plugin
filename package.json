@@ -1,7 +1,7 @@
 {
   "name": "@asd-555555/eitagent-dsh-plugin",
   "version": "0.1.0",
-  "private": true,
+  "private": false,
   "description": "EIT campus status, search, venue availability with schedule checks, and user-confirmed booking cards for DeepSeek Harness.",
   "type": "module",
   "main": "./index.js",

@@ -624,6 +624,17 @@ class CampusApiTests(unittest.TestCase):
         self.assertNotIn("args", body)
         self.assertEqual(self.store.count(), 1)
 
+    def test_identical_booking_prepare_cannot_create_two_confirmable_drafts(self) -> None:
+        first = self.prepare_booking()
+
+        second = self.client.post("/api/v1/booking/prepare", json=BOOKING_BODY)
+
+        self.assertEqual(second.status_code, 409, second.text)
+        self.assertEqual(second.json()["code"], "duplicate_pending")
+        self.assertEqual(self.store.count(), 1)
+        self.assertEqual(len(self.payloads("prepare_booking")), 1)
+        self.assertEqual(self.store.get(first["actionId"]).status, "pending")
+
     def test_booking_prepare_without_preview_is_not_persisted(self) -> None:
         self.backend.booking_prepare_result = {
             "status": "schedule_condition_unmet",
@@ -778,6 +789,24 @@ class CampusApiTests(unittest.TestCase):
         self.assertEqual(response.json()["code"], "action_running")
         self.assertEqual(self.payloads("confirm_booking"), [])
 
+    def test_stale_running_action_is_unknown_and_never_resubmitted(self) -> None:
+        started = time.time() - 1000
+        action = self.store.create(
+            kind="booking",
+            args={"venue": "体育馆"},
+            expected=BOOKING_PREVIEW,
+            now=started,
+        )
+        outcome, _ = self.store.claim(action.id, now=started + 1)
+        self.assertEqual(outcome, "claimed")
+
+        response = self.client.post(f"/api/v1/actions/{action.id}/confirm")
+
+        self.assertEqual(response.status_code, 409, response.text)
+        self.assertEqual(response.json()["code"], "receipt_unknown")
+        self.assertEqual(self.store.get(action.id).status, "unknown")
+        self.assertEqual(self.payloads("confirm_booking"), [])
+
     def test_expired_action_cannot_confirm_or_decline(self) -> None:
         confirm_action = self.store.create(
             kind="booking",
@@ -816,6 +845,20 @@ class CampusApiTests(unittest.TestCase):
         self.assertEqual(body["status"], "unknown")
         self.assertNotIn("secret", response.text)
         self.assertEqual(len(self.payloads("confirm_booking")), 1)
+
+    def test_pre_submit_school_refusal_is_failed_not_unknown(self) -> None:
+        self.backend.failures["confirm_booking"] = FakeCampusError(
+            "not_submitted", "学校返回的选择和请求不符。"
+        )
+        prepared = self.prepare_booking()
+
+        response = self.client.post(f"/api/v1/actions/{prepared['actionId']}/confirm")
+
+        self.assertEqual(response.status_code, 200, response.text)
+        body = response.json()
+        self.assertEqual(body["status"], "failed")
+        self.assertIn("选择和请求不符", body["result"])
+        self.assertNotEqual(body["status"], "unknown")
 
     def test_confirm_backend_contract_error_is_a_safe_failure(self) -> None:
         self.backend.failures["confirm_booking"] = BackendError(
@@ -1016,6 +1059,16 @@ class CampusApiTests(unittest.TestCase):
                 self.assertEqual(response.json()["code"], "preview_incomplete")
                 self.assertEqual(self.store.count(), 0)
 
+    def test_cancellation_prepare_cannot_duplicate_the_same_order(self) -> None:
+        first = self.prepare_cancellation()
+        self.assertEqual(first.status_code, 200, first.text)
+
+        second = self.prepare_cancellation()
+
+        self.assertEqual(second.status_code, 409, second.text)
+        self.assertEqual(second.json()["code"], "duplicate_pending")
+        self.assertEqual(self.store.count(), 1)
+
     def test_cancellation_confirm_uses_the_fixed_order(self) -> None:
         prepared = self.prepare_cancellation().json()
 
@@ -1078,14 +1131,14 @@ class CampusApiTests(unittest.TestCase):
         self.assertNotIn("source_id", json.dumps(body, ensure_ascii=False))
 
     def test_withdrawal_prepare_passes_only_the_picked_order_number(self) -> None:
-        source = self.complete_booking()
+        first, second, third = (self.complete_booking() for _ in range(3))
 
-        self.assertEqual(self.prepare_withdrawal(source["actionId"]).status_code, 200)
+        self.assertEqual(self.prepare_withdrawal(first["actionId"]).status_code, 200)
         self.assertEqual(
-            self.prepare_withdrawal(source["actionId"], {}).status_code, 200
+            self.prepare_withdrawal(second["actionId"], {}).status_code, 200
         )
         picked = self.prepare_withdrawal(
-            source["actionId"], {"order_number": "A1"}
+            third["actionId"], {"order_number": "A1"}
         )
 
         self.assertEqual(picked.status_code, 200, picked.text)
@@ -1093,6 +1146,29 @@ class CampusApiTests(unittest.TestCase):
             [payload["order_number"] for payload in self.payloads("prepare_cancellation")],
             ["", "", "A1"],
         )
+
+    def test_withdrawal_prepare_cannot_duplicate_a_pending_cancellation(self) -> None:
+        source = self.complete_booking()
+        first = self.prepare_withdrawal(source["actionId"])
+        self.assertEqual(first.status_code, 200, first.text)
+
+        second = self.prepare_withdrawal(source["actionId"])
+
+        self.assertEqual(second.status_code, 409, second.text)
+        self.assertEqual(second.json()["code"], "duplicate_pending")
+        self.assertEqual(self.store.count(), 2)
+        self.assertEqual(len(self.payloads("prepare_cancellation")), 1)
+
+    def test_revoked_source_never_submits_a_stale_cancellation(self) -> None:
+        source = self.complete_booking()
+        prepared = self.prepare_withdrawal(source["actionId"]).json()["action"]
+        self.store.revoke_booking(source["actionId"], "另一笔取消已完成。")
+
+        response = self.client.post(f"/api/v1/actions/{prepared['actionId']}/confirm")
+
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["status"], "done")
+        self.assertEqual(self.payloads("confirm_cancellation"), [])
 
     def test_withdrawal_prepare_rejects_body_fields_it_cannot_use(self) -> None:
         source = self.complete_booking()

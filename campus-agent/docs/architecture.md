@@ -9,7 +9,7 @@
 
 ## 安全边界
 
-查询和 prepare 可以由模型调用；confirm/decline 是 DSH 人工命令。prepare 只生成预览，确认请求只能引用持久化 actionId，不能重写学校参数。学校提交后的不明结果只允许读取订单核对。
+查询和 prepare 可以由模型调用；confirm/decline 是 DSH 人工命令。prepare 只生成预览，确认请求只能引用持久化 actionId，不能重写学校参数。服务端拒绝相同预约或撤回的重复 pending 草稿；源预约已撤回时旧取消卡不会再次提交。学校提交后的不明结果只允许读取订单核对。确认使用独立处理租约，进程中断后的过期 `running` 只会恢复为 `unknown`，不会重新变成可提交的 pending。
 
 FastAPI 首版仅允许绑定回环地址。所有 POST 要求精确 `X-EIT-Client: eit-campus-agent` 标头；访问日志关闭，避免 actionId 落日志。浏览器 profile、SQLite 状态与日志均位于被 Git 排除的运行目录。测试只使用假后端和临时数据库。
 

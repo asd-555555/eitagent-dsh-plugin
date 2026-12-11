@@ -215,19 +215,19 @@ class SqliteActionStore:
                     conn.rollback()
                     return "missing", None
                 action = self._row(row)
-                if action.status == "pending" and moment >= action.expires_at:
-                    conn.execute(
-                        "UPDATE action_drafts SET status = 'expired' "
-                        "WHERE id = ? AND status = 'pending'",
-                        (action_id,),
-                    )
+                was_pending = action.status == "pending"
+                self._expire_overdue_unlocked(moment)
+                action = self._get_unlocked(action_id)
+                if action.status == "expired":
                     conn.commit()
-                    return "expired", self._get_unlocked(action_id)
+                    return ("expired" if was_pending else "exists"), action
                 if action.status == "pending":
                     changed = conn.execute(
-                        "UPDATE action_drafts SET status = 'running' "
+                        # Confirmation gets its own processing lease. A killed or
+                        # reloaded service must never leave `running` forever.
+                        "UPDATE action_drafts SET status = 'running', expires_at = ? "
                         "WHERE id = ? AND status = 'pending'",
-                        (action_id,),
+                        (moment + ACTION_TTL_SECONDS, action_id),
                     ).rowcount
                     if changed != 1:
                         conn.rollback()
@@ -317,14 +317,12 @@ class SqliteActionStore:
                     conn.rollback()
                     return "missing", None
                 action = self._row(row)
-                if action.status == "pending" and moment >= action.expires_at:
-                    conn.execute(
-                        "UPDATE action_drafts SET status = 'expired' "
-                        "WHERE id = ? AND status = 'pending'",
-                        (action_id,),
-                    )
+                was_pending = action.status == "pending"
+                self._expire_overdue_unlocked(moment)
+                action = self._get_unlocked(action_id)
+                if action.status == "expired":
                     conn.commit()
-                    return "expired", self._get_unlocked(action_id)
+                    return ("expired" if was_pending else "exists"), action
                 if action.status == "pending":
                     conn.execute(
                         "UPDATE action_drafts SET status = 'declined' "
@@ -341,19 +339,50 @@ class SqliteActionStore:
 
     # -- reads -------------------------------------------------------------
     def get(self, action_id: str, *, now: float | None = None) -> DraftAction | None:
-        """Read one action, lazily marking an overdue pending draft expired."""
+        """Read one action, expiring stale pending and interrupted running states."""
 
         moment = time.time() if now is None else float(now)
         with self._lock:
-            action = self._get_unlocked(action_id)
-            if action is not None and action.status == "pending" and moment >= action.expires_at:
-                self._connection().execute(
-                    "UPDATE action_drafts SET status = 'expired' "
-                    "WHERE id = ? AND status = 'pending'",
-                    (action_id,),
-                )
-                return self._get_unlocked(action_id)
-            return action
+            self._expire_overdue_unlocked(moment)
+            return self._get_unlocked(action_id)
+
+    def find_pending(
+        self,
+        *,
+        kind: str,
+        args: Mapping[str, Any] | None = None,
+        source_id: str | None = None,
+        now: float | None = None,
+    ) -> DraftAction | None:
+        """Return an existing live draft for the same operation, if any.
+
+        This is the service-side duplicate guard: tool wording alone cannot stop
+        two identical prepare calls from producing two independently confirmable
+        bookings or cancellations.
+        """
+        moment = time.time() if now is None else float(now)
+        with self._lock:
+            self._expire_overdue_unlocked(moment)
+            if args is not None:
+                rows = self._connection().execute(
+                    "SELECT * FROM action_drafts WHERE kind = ? AND status = 'pending' "
+                    "ORDER BY created_at DESC, rowid DESC LIMIT 100",
+                    (kind,),
+                ).fetchall()
+                for candidate in rows:
+                    action = self._row(candidate)
+                    if all(action.args.get(key) == value for key, value in args.items()):
+                        return action
+                return None
+            elif source_id is not None:
+                row = self._connection().execute(
+                    "SELECT * FROM action_drafts WHERE kind = ? AND status = 'pending' "
+                    "AND source_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1",
+                    (kind, source_id),
+                ).fetchone()
+            else:
+                raise ValueError("args or source_id is required")
+            return self._row(row) if row is not None else None
 
     def count(self) -> int:
         with self._lock:
@@ -375,11 +404,7 @@ class SqliteActionStore:
         moment = time.time() if now is None else float(now)
         with self._lock:
             conn = self._connection()
-            conn.execute(
-                "UPDATE action_drafts SET status = 'expired' "
-                "WHERE status = 'pending' AND expires_at <= ?",
-                (moment,),
-            )
+            self._expire_overdue_unlocked(moment)
             rows = conn.execute(
                 "SELECT * FROM action_drafts "
                 "ORDER BY created_at DESC, rowid DESC LIMIT ?",
@@ -388,6 +413,25 @@ class SqliteActionStore:
             return [self._row(row) for row in rows]
 
     # -- internals ---------------------------------------------------------
+    def _expire_overdue_unlocked(self, moment: float) -> None:
+        """Expire drafts and turn interrupted confirmations into `unknown`.
+
+        `running` is never reset to pending and is never confirmed again: the
+        school may have accepted the request before the local process stopped.
+        """
+        conn = self._connection()
+        conn.execute(
+            "UPDATE action_drafts SET status = 'expired' "
+            "WHERE status = 'pending' AND expires_at <= ?",
+            (moment,),
+        )
+        conn.execute(
+            "UPDATE action_drafts SET status = 'unknown', "
+            "result = COALESCE(result, ?) "
+            "WHERE status = 'running' AND expires_at <= ?",
+            ("上次操作在处理期间中断，结果未知，请到校方记录中核对。", moment),
+        )
+
     def _get_unlocked(self, action_id: str) -> DraftAction | None:
         row = self._connection().execute(
             "SELECT * FROM action_drafts WHERE id = ?", (action_id,)

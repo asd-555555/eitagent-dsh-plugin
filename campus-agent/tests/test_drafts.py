@@ -129,6 +129,27 @@ class SqliteActionStoreTests(unittest.TestCase):
         self.assertEqual(again, "exists")
         self.assertEqual(current.status, "declined")
 
+    def test_interrupted_running_becomes_unknown_instead_of_stuck(self) -> None:
+        action = self.make()
+        outcome, claimed = self.store.claim(action.id, now=1001.0)
+        self.assertEqual(outcome, "claimed")
+        self.assertEqual(claimed.expires_at, 1001.0 + ACTION_TTL_SECONDS)
+
+        # Simulate a process kill: no finish() ever arrives. Reads recover to a
+        # conservative receipt, never back to a confirmable pending draft.
+        self.store.close()
+        reopened = SqliteActionStore(self.path)
+        try:
+            recovered = reopened.get(action.id, now=1001.0 + ACTION_TTL_SECONDS)
+            self.assertEqual(recovered.status, "unknown")
+            self.assertIn("结果未知", recovered.result)
+            again, current = reopened.claim(action.id, now=1002.0 + ACTION_TTL_SECONDS)
+            self.assertEqual(again, "exists")
+            self.assertEqual(current.status, "unknown")
+            self.assertEqual(len(reopened.recent(now=1002.0 + ACTION_TTL_SECONDS)), 1)
+        finally:
+            reopened.close()
+
     def test_running_draft_cannot_be_declined(self) -> None:
         action = self.make()
         self.store.claim(action.id, now=1001.0)

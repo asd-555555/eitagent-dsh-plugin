@@ -91,8 +91,8 @@ function campusFetch(routes) {
   })
 }
 
-function serviceWith(routes) {
-  const settings = settingsFor()
+function serviceWith(routes, config = {}) {
+  const settings = settingsFor(config)
   const mock = campusFetch(routes)
   const campusClient = createCampusClient({ settings, fetchImpl: mock.fetchImpl })
   const nexus = nexusStub()
@@ -556,6 +556,23 @@ test('refresh campus reports every stored state so a visible card can settle', a
     ['booking_cancel', 'done'],
   ])
   assert.equal(mock.calls.length, 1)
+  assertCampusOnly(mock)
+})
+
+test('campus business operations use the longer round timeout instead of the read timeout', async () => {
+  const { service, mock } = serviceWith({
+    'GET /api/v1/actions': () => jsonResponse({ actions: [actionView()] }),
+    'POST /api/v1/actions/act-1/confirm': async () => {
+      await new Promise((resolve) => setTimeout(resolve, 40))
+      return jsonResponse(actionView({ status: 'done', result: '预约成功' }))
+    },
+  }, { timeoutMs: 5, chatTimeoutMs: 200 })
+
+  const { res, env } = await run(service, `confirm campus ${ACT}`)
+
+  assert.equal(res.kind, 'success')
+  assert.equal(env.receipt.status, 'done')
+  assert.equal(mock.calls.length, 2)
   assertCampusOnly(mock)
 })
 

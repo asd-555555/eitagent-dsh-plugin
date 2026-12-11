@@ -1,0 +1,17 @@
+# 本机资料与运行状态不得进入发布包
+reference/
+.local/
+docs/EIT_Nexus_Developer_Handbook.pdf
+campus-agent/.venv/
+campus-agent/state/
+campus-agent/profiles/
+campus-agent/logs/
+**/__pycache__/
+**/*.py[cod]
+**/*.egg-info/
+*.sqlite
+*.sqlite3
+*.log
+.env
+.env.*
+!.env.example
